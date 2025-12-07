@@ -1,12 +1,12 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, provide } from 'vue'
 import Avatar from 'primevue/avatar'
 import Button from 'primevue/button'
 import Accueil from './Accueil.vue'
 import Administratifs from './Administratifs.vue'
 import Abonnements from './Abonnements.vue'
 import CarteDeCredits from './CarteDeCredits.vue'
-import Settings from './Settings.vue'
+import Parametres from './Parametres.vue'
 import Pricing from './Pricing.vue'
 
 const API_URL = 'http://localhost:5000'
@@ -16,7 +16,7 @@ const loading = ref(true)
 const error = ref(null)
 const activeNavItem = ref('accueil')
 const showUserMenu = ref(false)
-const sidebarCollapsed = ref(false)
+const sidebarCollapsed = ref(window.innerWidth <= 768)
 
 // Vérifier si l'utilisateur est connecté
 async function checkAuth() {
@@ -87,15 +87,67 @@ function handleClickOutside(event) {
 function handleNavClick(navItem) {
   activeNavItem.value = navItem
   // Replier la sidebar en mode responsive après le clic
-  if (window.innerWidth <= 768 && !sidebarCollapsed.value) {
+  if (window.innerWidth <= 768) {
     sidebarCollapsed.value = true
   }
 }
 
+// Appliquer le thème au chargement
+function applyTheme() {
+  const savedTheme = localStorage.getItem('theme') || 'dark'
+  const root = document.documentElement
+  
+  if (savedTheme === 'auto') {
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+    root.setAttribute('data-theme', prefersDark ? 'dark' : 'light')
+  } else {
+    root.setAttribute('data-theme', savedTheme)
+  }
+}
+
+// Gérer le responsive
+function handleResize() {
+  if (window.innerWidth <= 768) {
+    if (!sidebarCollapsed.value) {
+      sidebarCollapsed.value = true
+    }
+  }
+}
+
+// Partager l'état de la sidebar avec les composants enfants
+provide('sidebarCollapsed', sidebarCollapsed)
+provide('toggleSidebar', () => {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+})
+
 // Vérifier l'authentification au chargement
 onMounted(() => {
+  applyTheme()
   checkAuth()
   document.addEventListener('click', handleClickOutside)
+  
+  // Gérer le responsive au chargement
+  if (window.innerWidth <= 768) {
+    sidebarCollapsed.value = true
+  }
+  
+  // Écouter les changements de taille d'écran
+  window.addEventListener('resize', handleResize)
+  
+  // Écouter les changements de préférence système pour le mode auto
+  const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+  const handleChange = () => {
+    const savedTheme = localStorage.getItem('theme') || 'dark'
+    if (savedTheme === 'auto') {
+      applyTheme()
+    }
+  }
+  mediaQuery.addEventListener('change', handleChange)
+  
+  return () => {
+    window.removeEventListener('resize', handleResize)
+    mediaQuery.removeEventListener('change', handleChange)
+  }
 })
 </script>
 
@@ -131,11 +183,11 @@ onMounted(() => {
 
             <div class="nav-section">
                 <div 
-                  class="nav-item" 
+                  class="nav-item"
                   :class="{ active: activeNavItem === 'administratifs' }"
                   @click="handleNavClick('administratifs')"
                 >
-                  <i class="pi pi-cog nav-icon"></i>
+                  <i class="pi pi-file nav-icon"></i>
                   <span class="nav-label" v-show="!sidebarCollapsed">Administratifs</span>
                 </div>
             </div>
@@ -158,7 +210,7 @@ onMounted(() => {
                   @click="handleNavClick('carte-credits')"
                 >
                   <i class="pi pi-credit-card nav-icon"></i>
-                  <span class="nav-label" v-show="!sidebarCollapsed">Carte de crédits</span>
+                  <span class="nav-label" v-show="!sidebarCollapsed">Cartes bancaires</span>
                 </div>
             </div>
         </nav>
@@ -186,11 +238,11 @@ onMounted(() => {
           
           <!-- Menu déroulant -->
           <div v-if="showUserMenu" class="user-menu-dropdown">
-            <div class="menu-item" @click="activeNavItem = 'settings'; showUserMenu = false">
+            <div class="menu-item" @click="handleNavClick('parametres'); showUserMenu = false">
               <i class="pi pi-cog menu-icon"></i>
               <span>Paramètres</span>
             </div>
-            <div class="menu-item" @click="activeNavItem = 'pricing'; showUserMenu = false">
+            <div class="menu-item" @click="handleNavClick('pricing'); showUserMenu = false">
               <i class="pi pi-dollar menu-icon"></i>
               <span>Tarifs</span>
             </div>
@@ -221,10 +273,20 @@ onMounted(() => {
 
       <!-- Contenu selon la section active -->
       <div v-else-if="user" class="dashboard-content">
+        <!-- Bouton pour ouvrir la sidebar sur mobile quand elle est repliée -->
+        <button 
+          v-if="sidebarCollapsed" 
+          class="mobile-sidebar-toggle"
+          @click="sidebarCollapsed = false"
+        >
+          <i class="pi pi-bars"></i>
+        </button>
+        
         <Accueil v-if="activeNavItem === 'accueil'" />
         <Administratifs v-else-if="activeNavItem === 'administratifs'" />
         <Abonnements v-else-if="activeNavItem === 'abonnements'" />
         <CarteDeCredits v-else-if="activeNavItem === 'carte-credits'" />
+        <Parametres v-else-if="activeNavItem === 'parametres'" :user="user" />
         <Settings v-else-if="activeNavItem === 'settings'" />
         <Pricing v-else-if="activeNavItem === 'pricing'" />
       </div>
@@ -248,8 +310,13 @@ onMounted(() => {
   flex-direction: column;
   box-shadow: 2px 0 8px rgba(0, 0, 0, 0.05);
   transition: width 0.3s ease, transform 0.3s ease;
-  position: relative;
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  height: 100vh;
   z-index: 100;
+  overflow-y: auto;
 }
 
 .sidebar.collapsed {
@@ -270,10 +337,36 @@ onMounted(() => {
   height: 60px;
 }
 
+.sidebar-header {
+  background: transparent;
+}
+
 .sidebar.collapsed .sidebar-footer {
   background: transparent;
   border-top: none;
   padding: 0.5rem;
+}
+
+.sidebar-header {
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: transparent;
+}
+
+.sidebar-content {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.sidebar-footer {
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  background: #ffffff;
 }
 
 .sidebar.collapsed .nav-item {
@@ -327,19 +420,23 @@ onMounted(() => {
     top: 0;
     height: 100vh;
     z-index: 1000;
-    transform: translateX(0);
+    transform: translateX(-100%);
+    transition: transform 0.3s ease;
   }
 
   .sidebar.collapsed {
-    transform: translateX(0);
+    transform: translateX(-100%);
     width: 60px;
-    border-right: 1px solid #e0e0e0;
   }
 
+  .sidebar:not(.collapsed) {
+    transform: translateX(0);
+    width: 280px;
+  }
 
   .dashboard-container {
-    margin-left: 60px;
-    width: calc(100% - 60px);
+    margin-left: 0 !important;
+    width: 100% !important;
   }
 
   .dashboard-layout {
@@ -416,7 +513,8 @@ onMounted(() => {
   flex: 1;
   padding: 0.5rem;
   padding-top: 2rem;
-  overflow-y: auto;
+  overflow-y: visible;
+  overflow-x: hidden;
 }
 
 .sidebar-nav {
@@ -474,7 +572,10 @@ onMounted(() => {
   padding: 0.5rem;
   border-top: 1px solid #e0e0e0;
   background: #fafafa;
-  position: relative;
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin-top: auto;
 }
 
 .user-profile-container {
@@ -594,6 +695,59 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  margin-left: 280px;
+  width: calc(100% - 280px);
+  position: relative;
+}
+
+.mobile-sidebar-toggle {
+  position: absolute;
+  top: 50%;
+  left: 1rem;
+  transform: translateY(-50%);
+  z-index: 1001;
+  background: transparent;
+  color: #666;
+  border: none;
+  border-radius: 8px;
+  padding: 0.5rem;
+  cursor: pointer;
+  display: none;
+  transition: all 0.2s ease;
+  align-items: center;
+  justify-content: center;
+}
+
+.mobile-sidebar-toggle:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: #4285f4;
+}
+
+.mobile-sidebar-toggle i {
+  font-size: 1.25rem;
+}
+
+@media (max-width: 768px) {
+  .mobile-sidebar-toggle {
+    display: flex;
+  }
+  
+  .dashboard-content {
+    position: relative;
+  }
+  
+  .page-header {
+    padding-left: 3.5rem !important;
+  }
+}
+
+[data-theme="dark"] .mobile-sidebar-toggle {
+  color: #9ca3af;
+}
+
+[data-theme="dark"] .mobile-sidebar-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #60a5fa;
 }
 
 .dashboard-content {
@@ -647,104 +801,197 @@ button {
   outline: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  .dashboard-layout {
-    background: #1a1a1a;
-  }
+/* Support pour data-theme="dark" */
+[data-theme="dark"] .dashboard-layout {
+  background: #1a1a1a;
+}
 
-  .sidebar {
-    background: #1e1e1e;
-    border-right-color: #333;
-  }
+[data-theme="dark"] .sidebar {
+  background: #1e1e1e;
+  border-right-color: #333;
+}
 
-  .sidebar.collapsed {
-    background: transparent;
-    border-right: none;
-  }
+[data-theme="dark"] .sidebar.collapsed {
+  background: transparent;
+  border-right: none;
+}
 
-  .sidebar-header {
-    border-bottom-color: #333;
-  }
+[data-theme="dark"] .sidebar-header {
+  border-bottom-color: #333;
+}
 
-  .sidebar-toggle {
-    color: #9ca3af;
-  }
+[data-theme="dark"] .sidebar-toggle {
+  color: #9ca3af;
+}
 
-  .sidebar-toggle:hover {
-    background: #2a2a2a;
-  }
+[data-theme="dark"] .sidebar-toggle:hover {
+  background: #2a2a2a;
+}
 
-  .logo {
-    color: #e0e0e0;
-  }
+[data-theme="dark"] .logo {
+  color: #e0e0e0;
+}
 
-  .sidebar-footer {
-    background: #252525;
-    border-top-color: #333;
-  }
+[data-theme="dark"] .sidebar-footer {
+  background: #252525;
+  border-top-color: #333;
+}
 
-  .user-name {
-    color: #ffffff;
-  }
+[data-theme="dark"] .user-name {
+  color: #ffffff;
+}
 
-  .user-email {
-    color: #b0b0b0;
-  }
+[data-theme="dark"] .user-email {
+  color: #b0b0b0;
+}
 
-  .user-profile:hover {
-    background: #2a2a2a;
-  }
+[data-theme="dark"] .user-profile:hover {
+  background: #2a2a2a;
+}
 
-  .user-menu-arrows .user-menu-icon {
-    color: #9ca3af;
-  }
+[data-theme="dark"] .user-menu-arrows .user-menu-icon {
+  color: #9ca3af;
+}
 
-  .user-menu-dropdown {
-    background: #1e1e1e;
-    border-color: #333;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  }
+[data-theme="dark"] .user-menu-dropdown {
+  background: #1e1e1e;
+  border-color: #333;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
 
-  .menu-item {
-    color: #e0e0e0;
-  }
+[data-theme="dark"] .menu-item {
+  color: #e0e0e0;
+}
 
-  .menu-item:hover {
-    background: #2a2a2a;
-  }
+[data-theme="dark"] .menu-item:hover {
+  background: #2a2a2a;
+}
 
-  .menu-divider {
-    background: #333;
-  }
+[data-theme="dark"] .menu-divider {
+  background: #333;
+}
 
-  .menu-item.logout-item {
-    color: #f87171;
-  }
+[data-theme="dark"] .menu-item.logout-item {
+  color: #f87171;
+}
 
-  .menu-item.logout-item:hover {
-    background: #3a2525;
-  }
+[data-theme="dark"] .menu-item.logout-item:hover {
+  background: #3a2525;
+}
 
-  .nav-item {
-    color: #e0e0e0;
-  }
+[data-theme="dark"] .nav-item {
+  color: #e0e0e0;
+}
 
-  .nav-item:hover {
-    background: #2a2a2a;
-  }
+[data-theme="dark"] .nav-item:hover {
+  background: #2a2a2a;
+}
 
-  .nav-item.active {
-    background: #2a3a4a;
-    color: #60a5fa;
-  }
+[data-theme="dark"] .nav-item.active {
+  background: #2a3a4a;
+  color: #60a5fa;
+}
 
-  .nav-item.active .nav-icon {
-    color: #60a5fa;
-  }
+[data-theme="dark"] .nav-item.active .nav-icon {
+  color: #60a5fa;
+}
 
-  .nav-icon {
-    color: #9ca3af;
-  }
+[data-theme="dark"] .nav-icon {
+  color: #9ca3af;
+}
+
+/* Support pour data-theme="light" */
+[data-theme="light"] .dashboard-layout {
+  background: #f5f5f5;
+}
+
+[data-theme="light"] .sidebar {
+  background: #ffffff;
+  border-right-color: #e0e0e0;
+}
+
+[data-theme="light"] .sidebar-header {
+  border-bottom-color: #e0e0e0;
+}
+
+[data-theme="light"] .sidebar-toggle {
+  color: #666;
+}
+
+[data-theme="light"] .sidebar-toggle:hover {
+  background: #f5f5f5;
+}
+
+[data-theme="light"] .logo {
+  color: #666;
+}
+
+[data-theme="light"] .sidebar-footer {
+  background: #fafafa;
+  border-top-color: #e0e0e0;
+}
+
+[data-theme="light"] .user-name {
+  color: #1a1a1a;
+}
+
+[data-theme="light"] .user-email {
+  color: #666;
+}
+
+[data-theme="light"] .user-profile:hover {
+  background: #f5f5f5;
+}
+
+[data-theme="light"] .user-menu-arrows .user-menu-icon {
+  color: #666;
+}
+
+[data-theme="light"] .user-menu-dropdown {
+  background: #ffffff;
+  border-color: #e0e0e0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="light"] .menu-item {
+  color: #1a1a1a;
+}
+
+[data-theme="light"] .menu-item:hover {
+  background: #f5f5f5;
+}
+
+[data-theme="light"] .menu-divider {
+  background: #e0e0e0;
+}
+
+[data-theme="light"] .menu-item.logout-item {
+  color: #dc3545;
+}
+
+[data-theme="light"] .menu-item.logout-item:hover {
+  background: #fee;
+}
+
+[data-theme="light"] .nav-item {
+  color: #1a1a1a;
+}
+
+[data-theme="light"] .nav-item:hover {
+  background: #f8f9fa;
+}
+
+[data-theme="light"] .nav-item.active {
+  background: #f0f4ff;
+  color: #4285f4;
+}
+
+[data-theme="light"] .nav-item.active .nav-icon {
+  color: #4285f4;
+}
+
+[data-theme="light"] .nav-icon {
+  color: #666;
 }
 </style>
 
