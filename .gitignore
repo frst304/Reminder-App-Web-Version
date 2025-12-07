@@ -141,3 +141,6 @@ vite.config.ts.timestamp-*
 # VSCode files
 
 .vscode
+
+# Uploaded files
+server/uploads/
